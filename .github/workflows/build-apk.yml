@@ -1,0 +1,42 @@
+name: Build SnapFlow Full APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.5'
+
+      - name: Build Debug & Release APKs
+        run: gradle assembleDebug assembleRelease --no-daemon
+
+      - name: Sign Release APK
+        run: |
+          KEYSTORE=snapflow.keystore
+          keytool -genkeypair -v -keystore "$KEYSTORE" -alias snapflow -keyalg RSA -keysize 2048 -validity 10000 -storepass snapflow123 -keypass snapflow123 -dname "CN=Kumail,OU=SnapFlow,O=SnapFlow,L=IN,S=IN,C=IN"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name "zipalign" | sort -V | tail -n 1)
+          "$ZIPALIGN" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk app-release-aligned.apk
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-key-alias snapflow --ks-pass pass:snapflow123 --key-pass pass:snapflow123 --out SnapFlow-v2.0.0-Full.apk app-release-aligned.apk
+          ls -lh SnapFlow-v2.0.0-Full.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapFlow-v2.0.0-Full
+          path: SnapFlow-v2.0.0-Full.apk
