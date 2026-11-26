@@ -1,10 +1,15 @@
 package com.kumail.snapflow;
 
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import okhttp3.OkHttpClient;
@@ -31,6 +36,7 @@ public class DownloadStore {
         public long downloadedBytes;
         public long totalBytes;
         public String status; // QUEUED, DOWNLOADING, COMPLETED, FAILED, CANCELLED
+        public String errorMsg;
         public boolean vaulted;
     }
 
@@ -63,6 +69,11 @@ public class DownloadStore {
     }
 
     public static File getOutputDir(Context ctx) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            File dir = new File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "SnapFlow");
+            if (!dir.exists()) dir.mkdirs();
+            return dir;
+        }
         File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "SnapFlow");
         if (!dir.exists() && !dir.mkdirs()) {
             dir = new File(ctx.getExternalFilesDir(null), "SnapFlow");
@@ -178,6 +189,7 @@ public class DownloadStore {
             ResponseBody body = resp.body();
             if (!resp.isSuccessful() || body == null) {
                 it.status = "FAILED";
+                it.errorMsg = "HTTP " + resp.code();
                 save(ctx);
                 notifyUi();
                 return;
@@ -205,13 +217,42 @@ public class DownloadStore {
                     }
                 }
             }
+            if (Build.VERSION.SDK_INT >= 29) {
+                exportToPublicDownloads(ctx, target);
+            }
             it.status = "COMPLETED";
+            it.errorMsg = null;
         } catch (Exception e) {
             it.status = "FAILED";
+            it.errorMsg = e.getClass().getSimpleName() + ": " + e.getMessage();
         } finally {
             save(ctx);
             notifyUi();
         }
+    }
+
+    private static void exportToPublicDownloads(Context ctx, File src) {
+        if (Build.VERSION.SDK_INT < 29 || !src.exists()) return;
+        try {
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.Downloads.DISPLAY_NAME, src.getName());
+            String low = src.getName().toLowerCase();
+            String mime = low.endsWith(".mp3") ? "audio/mpeg" : (low.endsWith(".m4a") ? "audio/mp4" : "video/mp4");
+            cv.put(MediaStore.Downloads.MIME_TYPE, mime);
+            cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SnapFlow");
+            ContentResolver cr = ctx.getContentResolver();
+            Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+            if (uri != null) {
+                try (java.io.FileInputStream in = new java.io.FileInputStream(src);
+                     java.io.OutputStream out = cr.openOutputStream(uri)) {
+                    if (out != null) {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
     }
 
     public static String formatSize(long bytes) {

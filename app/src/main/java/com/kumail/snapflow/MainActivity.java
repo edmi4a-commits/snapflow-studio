@@ -645,7 +645,8 @@ public class MainActivity extends AppCompatActivity implements DownloadStore.Lis
             String sizeInfo = DownloadStore.formatSize(it.downloadedBytes)
                     + (it.totalBytes > 0 ? " / " + DownloadStore.formatSize(it.totalBytes) : "");
             TextView st = new TextView(this);
-            st.setText(it.status + " • " + sizeInfo);
+            String errSuffix = (it.errorMsg != null && !it.errorMsg.isEmpty()) ? (" (" + it.errorMsg + ")") : "";
+            st.setText(it.status + " • " + sizeInfo + errSuffix);
             st.setTextColor("COMPLETED".equals(it.status) ? 0xFF22C55E : ("FAILED".equals(it.status) ? 0xFFEF4444 : GOLD));
             st.setTextSize(12);
             card.addView(st);
